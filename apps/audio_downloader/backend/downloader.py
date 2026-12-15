@@ -3,6 +3,7 @@ import os
 import sys
 import re
 import shutil
+import threading
 import requests
 import urllib.parse
 from urllib.parse import unquote
@@ -89,6 +90,81 @@ def get_nas_download_dir() -> str:
     return mapped_target
 
 
+def trigger_nas_media_reindex() -> bool:
+    """
+    Triggers Synology DSM Media Indexing service in the background.
+    Allows new songs written directly to the NAS music volume (e.g. from Docker)
+    to appear immediately in Audio Station and the DS Audio app without manual reindexing.
+    """
+    user = os.environ.get("NAS_USERNAME") or os.environ.get("SYNOLOGY_USERNAME")
+    pwd = os.environ.get("NAS_PASSWORD") or os.environ.get("SYNOLOGY_PASSWORD")
+    if not user or not pwd:
+        logger.debug("trigger_nas_media_reindex: NAS credentials not provided. Skipping auto-reindex.")
+        return False
+
+    port = int(os.environ.get("NAS_DSM_PORT", 5000))
+
+    candidate_hosts: List[str] = []
+    env_host = os.environ.get("NAS_HOST")
+    if env_host and env_host not in candidate_hosts:
+        candidate_hosts.append(env_host)
+    for default_ip in ["192.168.86.27", "172.18.0.1", "localhost"]:
+        if default_ip not in candidate_hosts:
+            candidate_hosts.append(default_ip)
+
+    for host in candidate_hosts:
+        try:
+            session = requests.Session()
+            login_url = f"http://{host}:{port}/webapi/auth.cgi"
+            login_params = {
+                "api": "SYNO.API.Auth",
+                "version": "6",
+                "method": "login",
+                "account": user,
+                "passwd": pwd,
+                "session": "FileStation",
+                "format": "sid"
+            }
+            resp = session.get(login_url, params=login_params, timeout=5)
+            data = resp.json()
+            if not data.get("success"):
+                continue
+
+            sid = data["data"]["sid"]
+            try:
+                reindex_url = f"http://{host}:{port}/webapi/entry.cgi"
+                reindex_params = {
+                    "api": "SYNO.Core.MediaIndexing",
+                    "version": "1",
+                    "method": "reindex",
+                    "_sid": sid
+                }
+                res = session.get(reindex_url, params=reindex_params, timeout=10).json()
+                if res.get("success"):
+                    logger.info("Successfully triggered Synology DSM media re-indexing via %s:%s", host, port)
+                    try:
+                        log_operation("MEDIA_REINDEX", f"{host}:{port}", "Triggered Synology Media Indexing for Audio Station")
+                    except Exception:
+                        pass
+                    return True
+            finally:
+                try:
+                    session.get(login_url, params={
+                        "api": "SYNO.API.Auth",
+                        "version": "6",
+                        "method": "logout",
+                        "session": "FileStation",
+                        "_sid": sid
+                    }, timeout=3)
+                except Exception:
+                    pass
+        except Exception as exc:
+            logger.debug("Failed to trigger media re-index via host %s: %s", host, exc)
+
+    logger.warning("trigger_nas_media_reindex: Could not trigger media re-indexing on any candidate host")
+    return False
+
+
 def save_file_to_nas(filepath: str) -> Optional[str]:
     """
     Copies a downloaded audio file directly into the Synology NAS download folder.
@@ -110,6 +186,10 @@ def save_file_to_nas(filepath: str) -> Optional[str]:
             log_operation("SAVE_TO_NAS", nas_filepath, f"File {filename} saved to Synology NAS")
         except Exception:
             pass
+
+        # Asynchronously trigger Synology Media Indexing so file shows up in DS Audio immediately
+        threading.Thread(target=trigger_nas_media_reindex, daemon=True, name="syno-media-reindex").start()
+
         return nas_filepath
     except Exception as e:
         logger.error("Failed to copy file to NAS (%s -> %s): %s", filepath, nas_filepath, e)

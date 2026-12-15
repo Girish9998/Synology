@@ -252,7 +252,8 @@ def test_connection(profile_name, method):
 @click.option("--profile", "-p", "profile_name", help="Profile to mount")
 @click.option("--share", "-s", help="Shared folder name (e.g. music, home, volume1)")
 @click.option("--drive", "-d", default=None, help="Drive letter (e.g. Z: or * for next available)")
-def mount_share(profile_name, share, drive):
+@click.option("--persistent/--no-persistent", default=True, help="Remember connection across reboots (default: persistent)")
+def mount_share(profile_name, share, drive, persistent):
     """Mount a Synology shared folder as a Windows network drive letter."""
     cfg = load_nas_config()
     prof = nas_crypto.get_profile(profile_name)
@@ -268,6 +269,7 @@ def mount_share(profile_name, share, drive):
         username=prof["username"],
         password=prof["password"],
         drive_letter=target_drive,
+        persistent=persistent,
     )
     if ok:
         log_operation("NAS_MOUNT", f"{target_drive} -> \\\\{prof['host']}\\{target_share}", details=msg)

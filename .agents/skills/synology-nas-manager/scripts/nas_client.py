@@ -31,7 +31,8 @@ class SMBClient:
         share: str,
         username: str,
         password: str,
-        drive_letter: Optional[str] = None
+        drive_letter: Optional[str] = None,
+        persistent: bool = True
     ) -> Tuple[bool, str]:
         """
         Mount a network share to a Windows drive letter or authenticate UNC session.
@@ -39,8 +40,9 @@ class SMBClient:
         """
         unc_path = f"\\\\{host}\\{share.strip('/')}"
         drive_target = f"{drive_letter.rstrip(':')}:" if drive_letter and drive_letter != "*" else "*"
+        persist_flag = "/persistent:yes" if persistent else "/persistent:no"
 
-        cmd = ["net", "use", drive_target, unc_path, f"/user:{username}", password, "/persistent:no"]
+        cmd = ["net", "use", drive_target, unc_path, f"/user:{username}", password, persist_flag]
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, check=False)
             if res.returncode == 0:
