@@ -686,8 +686,14 @@ html, body {
     letter-spacing: 0.8px;
 }
 
+.clipper-form {
+    width: 100%;
+    max-width: 100%;
+}
+
 .field input, .field select, .drawer-controls select {
     width: 100%;
+    max-width: 100%;
     min-width: 0;
     background: var(--bg-elevated);
     border: 1px solid var(--border-subtle);
@@ -1266,8 +1272,9 @@ html, body {
     }
 }
 
-@media (max-width: 420px) {
+@media (max-width: 600px) {
     .time-grid {
         grid-template-columns: 1fr;
+        gap: 0;
     }
 }
