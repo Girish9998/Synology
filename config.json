@@ -82,9 +82,24 @@
   "downloader": {
     "enabled": true,
     "max_duration_seconds": 600,
+    "max_concurrent_downloads": 2,
+    "max_queued_downloads": 3,
+    "rate_limit_per_minute": 3,
+    "rate_limit_per_hour": 15,
+    "save_to_nas_by_default": false,
+    "nas_auto_save_threshold": 5,
+    "nas_auto_save_window_days": 7,
+    "play_min_listen_seconds": 45,
+    "play_cooldown_seconds": 600,
     "target_folder": "Downloads",
-    "save_to_nas": true,
+    "save_to_nas": false,
     "ffmpeg_path": "C:\\Users\\giris\\AppData\\Local\\ffmpegio\\ffmpeg-downloader\\ffmpeg\\bin",
     "cobalt_api_url": "https://api.cobalt.tools/"
+  },
+  "player": {
+    "ytmusic_country": "IN",
+    "stream_format": "bestaudio[ext=m4a]/bestaudio",
+    "stream_cache_ttl_seconds": 1800,
+    "nas_music_dir": "Z:\\"
   }
 }

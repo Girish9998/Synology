@@ -187,6 +187,16 @@ def save_file_to_nas(filepath: str) -> Optional[str]:
         except Exception:
             pass
 
+        # Update local SQLite NAS index immediately so track appears in library & cache
+        try:
+            try:
+                from .nas_library import nas_library
+            except (ImportError, ValueError):
+                from nas_library import nas_library
+            nas_library.upsert_file(nas_filepath)
+        except Exception:
+            pass
+
         # Asynchronously trigger Synology Media Indexing so file shows up in DS Audio immediately
         threading.Thread(target=trigger_nas_media_reindex, daemon=True, name="syno-media-reindex").start()
 
@@ -538,7 +548,13 @@ def download_with_ytdlp(query: str, output_dir: str, start_time: int = None, end
         raise e
 
 
-def download_audio_to_mp3(url: str, output_dir: str = DEFAULT_DOWNLOAD_DIR, start_time: int = None, end_time: int = None) -> str:
+def download_audio_to_mp3(
+    url: str,
+    output_dir: str = DEFAULT_DOWNLOAD_DIR,
+    start_time: int = None,
+    end_time: int = None,
+    preferred_metadata: Optional[Dict[str, Any]] = None,
+) -> str:
     """
     Downloads audio from the given URL and converts it to an MP3 file.
     Performs smart metadata matching, assigns Movie Album Name to the Album tag,
@@ -550,7 +566,29 @@ def download_audio_to_mp3(url: str, output_dir: str = DEFAULT_DOWNLOAD_DIR, star
     search_query = None
     matched_metadata = None
 
-    if 'spotify.com' in url or 'spotify.link' in url:
+    if preferred_metadata and preferred_metadata.get('title'):
+        pref_title = preferred_metadata['title']
+        pref_artist = preferred_metadata.get('artist', '')
+        pref_album = clean_movie_album_name(preferred_metadata.get('album', '')) or pref_title
+        itunes_hit = search_itunes_smart(f"{pref_artist} {pref_title}".strip())
+        if itunes_hit:
+            matched_metadata = itunes_hit
+        else:
+            matched_metadata = {
+                'title': pref_title,
+                'album': pref_album,
+                'artist': pref_artist or 'Unknown Artist',
+                'albumartist': pref_artist or 'Unknown Artist',
+                'genre': 'Music',
+                'year': preferred_metadata.get('year'),
+                'art_url': preferred_metadata.get('art_url'),
+                'source': 'ytmusic',
+            }
+        # Preserve direct music.youtube.com URL if passed, otherwise allow smart search
+        if "watch?v=" not in url and "youtu.be/" not in url:
+            search_query = f"{pref_artist} {pref_title}".strip()
+
+    elif 'spotify.com' in url or 'spotify.link' in url:
         clean_title = extract_spotify_title(url)
         if clean_title:
             matched_metadata = search_itunes_smart(clean_title)

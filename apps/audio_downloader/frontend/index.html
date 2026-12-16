@@ -2,43 +2,370 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Audio Downloader</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="SoundVault" />
+    <meta name="theme-color" content="#07070b" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/static/icon-192.png" />
+    <title>SoundVault — Stream &amp; Library</title>
     <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
-    <div class="container">
-        <h1>🎧 Audio Downloader</h1>
-        <p class="subtitle">Convert and download high-quality MP3 tracks from your favorite links</p>
-        
-        <form id="downloadForm">
-            <div class="input-group">
-                <label for="url">Video URL</label>
-                <input type="url" id="url" name="url" placeholder="https://youtube.com/..." required />
-            </div>
-
-            <div class="time-container">
-                <div class="input-group">
-                    <label for="start_time">Start Time</label>
-                    <input type="number" id="start_time" name="start_time" min="0" placeholder="Sec (Optional)" />
-                </div>
-
-                <div class="input-group">
-                    <label for="end_time">End Time</label>
-                    <input type="number" id="end_time" name="end_time" min="0" placeholder="Sec (Optional)" />
+    <div class="app-shell">
+        <!-- Sidebar (Desktop) / Bottom Nav (Mobile) -->
+        <nav class="app-nav" aria-label="Primary Navigation">
+            <div class="nav-brand">
+                <span class="brand-glyph">⚡</span>
+                <div class="brand-text">
+                    <strong>SoundVault</strong>
+                    <span>Hi-Fi Stream &amp; Library</span>
                 </div>
             </div>
 
-            <button type="submit">Get MP3 Audio</button>
-        </form>
-        <div id="status" class="status"></div>
-        <div id="progressWrapper" class="progress-wrapper" style="display: none;">
-            <div class="progress-bar-container">
-                <div id="progressBar" class="progress-bar"></div>
+            <div class="nav-items">
+                <button class="nav-btn active" data-view="home" type="button">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L3 10.5V21h6v-6h6v6h6V10.5L12 3z"/></svg>
+                    <span>Home</span>
+                </button>
+                <button class="nav-btn" data-view="search" type="button">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 0 1 5.93 12.1l4.23 4.24-1.42 1.42-4.24-4.23A7.5 7.5 0 1 1 10.5 3zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/></svg>
+                    <span>Search</span>
+                </button>
+                <button class="nav-btn" data-view="library" type="button">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2v12H4V6zm4-2h2v16H8V4zm4 4h8v2h-8V8zm0 4h8v2h-8v-2zm0 4h5v2h-5v-2z"/></svg>
+                    <span>Library</span>
+                </button>
+                <button class="nav-btn" data-view="clipper" type="button">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6zm-2 16a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></svg>
+                    <span>URL Clip</span>
+                </button>
+                <button class="nav-btn" data-view="settings" type="button">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94a7.49 7.49 0 0 0 .05-.94c0-.32-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.14 7.14 0 0 0-1.63-.94l-.36-2.54A.49.49 0 0 0 13.84 2h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.58.23-1.12.54-1.63.94l-2.39-.96a.5.5 0 0 0-.61.22L2.6 8.48a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.62-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.61.22l2.39-.96c.5.4 1.05.71 1.63.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.58-.23 1.12-.54 1.63-.94l2.39.96c.22.08.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.02-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+                    <span>Settings</span>
+                </button>
             </div>
-            <div id="progressStage" class="progress-stage">Preparing...</div>
+
+            <div class="nav-footer">
+                <div class="nas-pill" id="navNasBadge">
+                    <span class="dot"></span>
+                    <span id="navNasCount">Library Syncing…</span>
+                </div>
+            </div>
+        </nav>
+
+        <!-- Main Scrollable Viewport -->
+        <main class="main-stage">
+            <!-- View: Home -->
+            <section id="view-home" class="view active">
+                <header class="view-header">
+                    <div>
+                        <p class="eyebrow">POWERAMP WEB ENGINE</p>
+                        <h1 id="homeGreeting">Discover &amp; Stream</h1>
+                    </div>
+                    <div class="header-actions">
+                        <button id="homeRegionBtn" class="chip-btn" type="button" title="Change YouTube Music Region">
+                            🌍 <span id="activeRegionLabel">IN</span>
+                        </button>
+                        <button id="homeRefreshBtn" class="icon-btn" type="button" title="Refresh Recommendations">↻</button>
+                    </div>
+                </header>
+                <div id="homeShelves" class="shelves-container">
+                    <div class="skeleton-block">Loading library &amp; music recommendations…</div>
+                </div>
+            </section>
+
+            <!-- View: Search (Music-Only) -->
+            <section id="view-search" class="view">
+                <header class="view-header compact">
+                    <div>
+                        <p class="eyebrow">MUSIC-ONLY DISCOVERY</p>
+                        <h1>Search Music</h1>
+                    </div>
+                </header>
+
+                <div class="search-sticky">
+                    <form id="searchForm" class="search-box">
+                        <span class="search-icon">🔍</span>
+                        <input id="searchInput" type="search" placeholder="Search songs, albums, artists, or library…" autocomplete="off" />
+                        <button id="searchClearBtn" class="clear-btn" type="button" style="display:none;">✕</button>
+                    </form>
+                    <div class="filter-chips" id="searchFilters">
+                        <button class="chip active" data-filter="songs" type="button">Songs</button>
+                        <button class="chip" data-filter="albums" type="button">Albums</button>
+                        <button class="chip" data-filter="artists" type="button">Artists</button>
+                        <button class="chip" data-filter="nas" type="button"><span class="local-dot"></span> Library</button>
+                    </div>
+                </div>
+
+                <div id="searchResults" class="results-list">
+                    <div class="empty-state">
+                        <p>Search clean music tracks or browse your saved local library.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- View: Saved Library -->
+            <section id="view-library" class="view">
+                <header class="view-header">
+                    <div>
+                        <p class="eyebrow">SAVED COLLECTION</p>
+                        <h1>Library</h1>
+                    </div>
+                    <div class="header-actions">
+                        <button id="libPlayAllBtn" class="pill-btn accent" type="button">▶ Play All</button>
+                        <button id="libShuffleBtn" class="pill-btn" type="button">🔀 Shuffle</button>
+                        <button id="libRescanBtn" class="icon-btn" type="button" title="Rescan Library">↻</button>
+                    </div>
+                </header>
+
+                <div class="library-toolbar">
+                    <input id="libraryFilterInput" type="search" placeholder="Filter library songs by title, artist, or album…" />
+                    <span id="libraryMetaCount" class="muted-meta">0 tracks</span>
+                </div>
+
+                <div id="libraryTrackList" class="track-list">
+                    <div class="skeleton-block">Scanning local music library…</div>
+                </div>
+            </section>
+
+            <!-- View: Album / Artist Detail -->
+            <section id="view-detail" class="view">
+                <header class="view-header compact">
+                    <button id="detailBackBtn" class="chip-btn" type="button">← Back</button>
+                </header>
+                <div id="detailContent"></div>
+            </section>
+
+            <!-- View: URL / Clip Downloader (Preserved Legacy Flow) -->
+            <section id="view-clipper" class="view">
+                <header class="view-header">
+                    <div>
+                        <p class="eyebrow">DIRECT LINK ARCHIVER</p>
+                        <h1>URL &amp; Clip Downloader</h1>
+                    </div>
+                </header>
+
+                <div class="glass-card">
+                    <p class="card-desc">Paste any YouTube, Spotify, or Apple Music URL to convert to a tagged 1000×1000 MP3 and save to your device and library.</p>
+                    <form id="downloadForm" class="clipper-form">
+                        <div class="field">
+                            <label for="url">Media URL</label>
+                            <input type="url" id="url" name="url" placeholder="https://youtube.com/watch?v=..." required />
+                        </div>
+                        <div class="time-grid">
+                            <div class="field">
+                                <label for="start_time">Start (Sec)</label>
+                                <input type="number" id="start_time" name="start_time" min="0" placeholder="Optional" />
+                            </div>
+                            <div class="field">
+                                <label for="end_time">End (Sec)</label>
+                                <input type="number" id="end_time" name="end_time" min="0" placeholder="Optional" />
+                            </div>
+                        </div>
+                        <button type="submit" class="pill-btn accent full-w">Download MP3</button>
+                    </form>
+                    <div id="status" class="status"></div>
+                    <div id="progressWrapper" class="progress-wrapper" style="display: none;">
+                        <div class="progress-bar-container">
+                            <div id="progressBar" class="progress-bar"></div>
+                        </div>
+                        <div id="progressStage" class="progress-stage">Preparing…</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- View: Settings -->
+            <section id="view-settings" class="view">
+                <header class="view-header">
+                    <div>
+                        <p class="eyebrow">PREFERENCES &amp; DIAGNOSTICS</p>
+                        <h1>Settings</h1>
+                    </div>
+                </header>
+
+                <div class="settings-grid">
+                    <div class="glass-card">
+                        <h2>🌍 YouTube Music Region</h2>
+                        <p class="card-desc">Select the country used for Home recommendations and regional charts. Default is India (IN).</p>
+                        <div class="field">
+                            <label for="settingRegionSelect">Region</label>
+                            <select id="settingRegionSelect">
+                                <option value="IN">India (IN)</option>
+                                <option value="US">United States (US)</option>
+                                <option value="GB">United Kingdom (GB)</option>
+                                <option value="CA">Canada (CA)</option>
+                                <option value="AU">Australia (AU)</option>
+                                <option value="JP">Japan (JP)</option>
+                                <option value="KR">South Korea (KR)</option>
+                                <option value="DE">Germany (DE)</option>
+                                <option value="FR">France (FR)</option>
+                                <option value="BR">Brazil (BR)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="glass-card">
+                        <h2>🎛️ Audio &amp; Playback</h2>
+                        <label class="toggle-row">
+                            <span>Enable 5-Band Web Audio Equalizer</span>
+                            <input type="checkbox" id="settingEqEnabled" checked />
+                        </label>
+                        <label class="toggle-row">
+                            <span>Auto-Queue YouTube Music Radio</span>
+                            <input type="checkbox" id="settingAutoRadio" checked />
+                        </label>
+                        <div class="field">
+                            <label for="settingPlaybackRate">Playback Speed</label>
+                            <select id="settingPlaybackRate">
+                                <option value="0.75">0.75x</option>
+                                <option value="1" selected>1.0x (Normal)</option>
+                                <option value="1.15">1.15x</option>
+                                <option value="1.25">1.25x</option>
+                                <option value="1.5">1.5x</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="glass-card">
+                        <h2>💾 Local Library</h2>
+                        <div class="diag-list" id="settingsNasDiag">
+                            <div><span>Storage Status:</span> <strong id="diagLibStatus">—</strong></div>
+                            <div><span>Indexed Tracks:</span> <strong id="diagTrackCount">0</strong></div>
+                        </div>
+                        <button id="settingsRescanBtn" class="pill-btn accent" type="button">↻ Rescan Library Now</button>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- Persistent Poweramp Mini-Player Bar -->
+        <aside id="miniPlayer" class="mini-player hidden" aria-label="Mini Music Player">
+            <div class="mini-progress-track">
+                <div id="miniProgressFill" class="mini-progress-fill"></div>
+            </div>
+            <div class="mini-inner">
+                <div id="miniExpandArea" class="mini-track-info">
+                    <img id="miniArt" src="" alt="Album Art" class="mini-art" />
+                    <div class="mini-meta">
+                        <div id="miniTitle" class="mini-title">Nothing Playing</div>
+                        <div class="mini-sub">
+                            <span id="miniArtist" class="mini-artist">Select a track</span>
+                            <span id="miniFormatBadge" class="codec-pill">READY</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="mini-controls">
+                    <button id="miniPrevBtn" class="icon-btn small" type="button" aria-label="Previous Track">⏮</button>
+                    <button id="miniPlayBtn" class="play-pill small" type="button" aria-label="Play or Pause">▶</button>
+                    <button id="miniNextBtn" class="icon-btn small" type="button" aria-label="Next Track">⏭</button>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <!-- Full-Screen Poweramp Now Playing Overlay -->
+    <div id="nowPlayingSheet" class="now-playing-sheet" aria-hidden="true">
+        <div id="npBackdrop" class="np-backdrop"></div>
+        <div class="np-scrim"></div>
+
+        <div class="np-content">
+            <header class="np-topbar">
+                <button id="npCollapseBtn" class="icon-btn" type="button" aria-label="Collapse Player">⌄</button>
+                <div class="np-tech-badge">
+                    <span id="npSourcePill" class="codec-pill glow">STREAM • M4A</span>
+                </div>
+                <div class="np-top-actions">
+                    <button id="npEqToggleBtn" class="chip-btn" type="button">EQ</button>
+                    <button id="npQueueToggleBtn" class="chip-btn" type="button">Queue</button>
+                </div>
+            </header>
+
+            <div class="np-stage" id="npSwipeZone">
+                <div class="np-art-frame">
+                    <img id="npArt" src="" alt="Now Playing Artwork" />
+                </div>
+
+                <div class="np-track-row">
+                    <div class="np-track-text">
+                        <h2 id="npTitle">Select a Track</h2>
+                        <p id="npArtist">SoundVault</p>
+                        <span id="npAlbum" class="np-album"></span>
+                    </div>
+                    <div class="np-track-actions">
+                        <span id="npNasStatusBadge" class="local-dot" title="Available in local library" style="display:none;"></span>
+                        <button id="npDownloadBtn" class="download-action-btn" type="button" title="Download MP3">
+                            <span>⬇</span>
+                            <span id="npDownloadLabel">MP3</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Poweramp Wavebar Canvas Scrubber -->
+                <div class="np-scrubber">
+                    <canvas id="wavebarCanvas" width="600" height="72"></canvas>
+                    <div class="np-time-row">
+                        <span id="npCurrentTime">0:00</span>
+                        <span id="npDuration">0:00</span>
+                    </div>
+                </div>
+
+                <!-- Tactile Poweramp Transport Controls -->
+                <div class="np-transport">
+                    <button id="npShuffleBtn" class="transport-sub" type="button" title="Shuffle">🔀</button>
+                    <button id="npPrevBtn" class="transport-btn" type="button" aria-label="Previous">⏮</button>
+                    <button id="npPlayBtn" class="transport-play" type="button" aria-label="Play or Pause">▶</button>
+                    <button id="npNextBtn" class="transport-btn" type="button" aria-label="Next">⏭</button>
+                    <button id="npRepeatBtn" class="transport-sub" type="button" title="Repeat Mode">🔁</button>
+                </div>
+            </div>
+
+            <!-- Slide-Up 5-Band Equalizer Drawer -->
+            <div id="eqDrawer" class="np-drawer hidden">
+                <div class="drawer-header">
+                    <div class="drawer-title-group">
+                        <strong>5-Band Equalizer</strong>
+                        <label class="mini-switch">
+                            <input type="checkbox" id="eqDrawerToggle" checked />
+                            <span>Active</span>
+                        </label>
+                    </div>
+                    <div class="drawer-controls">
+                        <select id="eqPresetSelect">
+                            <option value="flat">Flat</option>
+                            <option value="bass">Poweramp Bass</option>
+                            <option value="treble_bass">Treble &amp; Bass</option>
+                            <option value="vocal">Vocal Clarity</option>
+                            <option value="rock">Rock</option>
+                            <option value="electronic">Electronic</option>
+                        </select>
+                        <button id="eqCloseBtn" class="icon-btn small" type="button">✕</button>
+                    </div>
+                </div>
+                <div id="eqBandsContainer" class="eq-bands"></div>
+            </div>
+
+            <!-- Slide-Up Up Next Queue Drawer -->
+            <div id="queueDrawer" class="np-drawer hidden">
+                <div class="drawer-header">
+                    <div>
+                        <strong>Up Next Queue</strong>
+                        <span id="queueCountLabel" class="muted-meta">0 tracks</span>
+                    </div>
+                    <button id="queueCloseBtn" class="icon-btn small" type="button">✕</button>
+                </div>
+                <div id="queueList" class="queue-list"></div>
+            </div>
         </div>
     </div>
-    <script src="/static/app.js"></script>
+
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+    <!-- Core HTML5 Audio Element -->
+    <audio id="audioElement" preload="metadata" crossorigin="anonymous"></audio>
+
+    <script type="module" src="/static/app.js"></script>
 </body>
 </html>

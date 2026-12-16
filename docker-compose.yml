@@ -8,11 +8,13 @@ services:
     volumes:
       # Live-mount project directory so code changes apply immediately
       - .:/app
-      # Mount Synology NAS music Downloads folder directly
+      # Mount Synology NAS music library (read-only) and Downloads folder (read-write)
+      - /volume1/music:/nas_music:ro
       - /volume1/music/Downloads:/nas_downloads
       # Persist application logs on host
       - ./logs:/app/logs
     environment:
+      - NAS_MUSIC_PATH=/nas_music
       - NAS_DOWNLOAD_PATH=/nas_downloads
       - NAS_SHARE=music
       - LOG_LEVEL=INFO
