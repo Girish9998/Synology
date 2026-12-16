@@ -65,6 +65,11 @@ def test_health_frontend_and_pwa_assets(isolated_env):
         assert app_js_res.status_code == 200
         assert "card-mini-btn dl" not in app_js_res.text
         assert "dl-btn" not in app_js_res.text
+        assert "popstate" in app_js_res.text
+        assert "pushState" in app_js_res.text
+
+        downloader_src = open(os.path.join(BACKEND_DIR, "downloader.py"), "r", encoding="utf-8").read()
+        assert "['web', 'ios', 'android']" not in downloader_src
 
         assert client.get("/manifest.webmanifest").status_code == 200
         sw_res = client.get("/sw.js")

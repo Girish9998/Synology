@@ -473,7 +473,7 @@ def download_with_ytdlp(query: str, output_dir: str, start_time: int = None, end
     ydl_opts = {
         'format': 'bestaudio/best',
         'noplaylist': not is_search,
-        'ignoreerrors': False if is_search else True,
+        'ignoreerrors': False,
         'writethumbnail': True,
         'match_filter': duration_filter,
         'postprocessors': [
@@ -498,12 +498,6 @@ def download_with_ytdlp(query: str, output_dir: str, start_time: int = None, end
     if os.path.exists(COOKIES_FILE):
         logger.info("Using exported cookies from: %s", COOKIES_FILE)
         ydl_opts['cookiefile'] = COOKIES_FILE
-    else:
-        ydl_opts['extractor_args'] = {
-            'youtube': {
-                'player_client': ['web', 'ios', 'android'],
-            }
-        }
 
     win_ffmpeg = r'C:\Users\giris\AppData\Local\ffmpegio\ffmpeg-downloader\ffmpeg\bin'
     if os.name == 'nt' and os.path.exists(win_ffmpeg):
@@ -515,34 +509,44 @@ def download_with_ytdlp(query: str, output_dir: str, start_time: int = None, end
         ydl_opts['download_ranges'] = time_range
 
     try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            logger.debug("Calling extract_info on query...")
-            info = ydl.extract_info(query, download=True)
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                logger.debug("Calling extract_info on query...")
+                info = ydl.extract_info(query, download=True)
+        except Exception as primary_err:
+            if "Requested format is not available" in str(primary_err):
+                logger.warning("Primary audio format unavailable, retrying with fallback selector...")
+                fallback_opts = {**ydl_opts, 'format': 'bestaudio/best/ba*/b'}
+                with yt_dlp.YoutubeDL(fallback_opts) as ydl:
+                    info = ydl.extract_info(query, download=True)
+            else:
+                raise
 
-            if info is None:
-                logger.error("extract_info returned None. YouTube blocked request or invalid query.")
-                raise ValueError("No video information retrieved.")
+        if info is None:
+            logger.error("extract_info returned None. YouTube blocked request or invalid query.")
+            raise ValueError("No video information retrieved.")
 
-            if 'entries' in info:
-                entries = [e for e in (info.get('entries') or []) if e]
-                if entries:
-                    info = entries[0]
-                else:
-                    raise ValueError(f"No search results returned for query: {query}")
+        if 'entries' in info:
+            entries = [e for e in (info.get('entries') or []) if e]
+            if entries:
+                info = entries[0]
+            else:
+                raise ValueError(f"No search results returned for query: {query}")
 
-            if not info or (not info.get('requested_downloads') and not ydl.prepare_filename(info)):
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl_helper:
+            if not info or (not info.get('requested_downloads') and not ydl_helper.prepare_filename(info)):
                 raise ValueError("Download skipped. Ensure video is not a livestream.")
 
             if 'requested_downloads' in info and len(info['requested_downloads']) > 0:
                 final_path = info['requested_downloads'][0]['filepath']
             else:
-                original_path = ydl.prepare_filename(info)
+                original_path = ydl_helper.prepare_filename(info)
                 if not os.path.exists(original_path) and not os.path.exists(os.path.splitext(original_path)[0] + '.mp3'):
                     raise ValueError("The video is too long (over 10 minutes) and was skipped.")
                 base_name, _ = os.path.splitext(original_path)
                 final_path = base_name + '.mp3'
 
-            return final_path
+        return final_path
     except Exception as e:
         logger.exception("An error occurred during yt-dlp download: %s", e)
         raise e
@@ -611,8 +615,6 @@ def download_audio_to_mp3(
             ydl_opts_meta = {'quiet': True, 'no_warnings': True, 'noplaylist': True}
             if os.path.exists(COOKIES_FILE):
                 ydl_opts_meta['cookiefile'] = COOKIES_FILE
-            else:
-                ydl_opts_meta['extractor_args'] = {'youtube': {'player_client': ['web', 'ios', 'android']}}
 
             with yt_dlp.YoutubeDL(ydl_opts_meta) as ydl:
                 info = ydl.extract_info(url, download=False)

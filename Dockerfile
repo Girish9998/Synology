@@ -1,10 +1,12 @@
 # Production Dockerfile for Audio Downloader on Synology NAS
 FROM python:3.11-slim
 
-# Install system dependencies: ffmpeg for audio transcoding
+# Install system dependencies: ffmpeg for audio transcoding and deno for yt-dlp EJS runtime
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ffmpeg && \
     rm -rf /var/lib/apt/lists/*
+
+COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
 
 WORKDIR /app
 

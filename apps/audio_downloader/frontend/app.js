@@ -61,7 +61,10 @@ function escapeHtml(text) {
     let downloadingIds = new Set();
 
     const player = new MusicPlayer((eventType, payload) => {
-        if (eventType === 'track') renderPlayerTrack();
+        if (eventType === 'track') {
+            renderPlayerTrack();
+            ensurePlaybackHistoryGuard();
+        }
         if (eventType === 'playback') renderPlaybackButtons();
         if (eventType === 'time') renderPlayerTime();
         if (eventType === 'modes') renderModeButtons();
@@ -78,8 +81,56 @@ function escapeHtml(text) {
     player.equalizer.setEnabled(settings.eqEnabled);
     player.setPlaybackRate(settings.playbackRate);
 
-    // --- View Navigation ---
-    function switchView(viewName) {
+    // --- View Navigation & Mobile History Stack ---
+    function applyDrawerState(drawerName) {
+        if (drawerName === 'eq') {
+            queueDrawer?.classList.add('hidden');
+            eqDrawer?.classList.remove('hidden');
+            renderEqBands();
+        } else if (drawerName === 'queue') {
+            eqDrawer?.classList.add('hidden');
+            queueDrawer?.classList.remove('hidden');
+            renderQueueDrawer();
+        } else {
+            eqDrawer?.classList.add('hidden');
+            queueDrawer?.classList.add('hidden');
+        }
+    }
+
+    function applyNowPlayingState(isOpen) {
+        if (isOpen) {
+            npSheet?.classList.add('open');
+            npSheet?.setAttribute('aria-hidden', 'false');
+        } else {
+            npSheet?.classList.remove('open');
+            npSheet?.setAttribute('aria-hidden', 'true');
+            applyDrawerState(null);
+        }
+    }
+
+    function pushUiHistory(state) {
+        try {
+            history.pushState({ ...state, isRoot: false }, '');
+        } catch (_) {}
+    }
+
+    function ensurePlaybackHistoryGuard() {
+        if (history.state?.isRoot) {
+            try {
+                history.pushState({ view: 'home', nowPlayingOpen: false, drawer: null, playbackGuard: true }, '');
+            } catch (_) {}
+        }
+    }
+
+    try {
+        history.replaceState({ view: 'home', nowPlayingOpen: false, drawer: null, isRoot: true }, '');
+    } catch (_) {}
+
+    function switchView(viewName, pushHist = true) {
+        if (viewName === currentView) {
+            applyNowPlayingState(false);
+            return;
+        }
         if (viewName !== 'detail') previousView = currentView;
         currentView = viewName;
 
@@ -91,17 +142,52 @@ function escapeHtml(text) {
             btn.classList.toggle('active', btn.dataset.view === viewName);
         });
 
+        applyNowPlayingState(false);
+
+        if (pushHist) {
+            pushUiHistory({ view: currentView, nowPlayingOpen: false, drawer: null });
+        }
+
         if (viewName === 'library' && nasTracksCache.length === 0) {
             loadNasLibrary();
         }
     }
+
+    window.addEventListener('popstate', (event) => {
+        const st = event.state || { view: 'home', nowPlayingOpen: false, drawer: null, isRoot: true };
+        const targetView = st.view || 'home';
+        if (targetView !== currentView) {
+            currentView = targetView;
+            document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+            document.getElementById(`view-${targetView}`)?.classList.add('active');
+            document.querySelectorAll('.nav-btn').forEach((btn) => {
+                btn.classList.toggle('active', btn.dataset.view === targetView);
+            });
+            if (targetView === 'library' && nasTracksCache.length === 0) {
+                loadNasLibrary();
+            }
+        }
+        applyNowPlayingState(Boolean(st.nowPlayingOpen));
+        if (st.nowPlayingOpen) {
+            applyDrawerState(st.drawer || null);
+        }
+        if (st.isRoot && !player.audio.paused) {
+            showToast('Swipe Home to minimize app — music keeps playing');
+        }
+    });
 
     document.querySelectorAll('.nav-btn').forEach((btn) => {
         btn.addEventListener('click', () => switchView(btn.dataset.view));
     });
 
     document.getElementById('homeRegionBtn')?.addEventListener('click', () => switchView('settings'));
-    document.getElementById('detailBackBtn')?.addEventListener('click', () => switchView(previousView || 'home'));
+    document.getElementById('detailBackBtn')?.addEventListener('click', () => {
+        if (history.state?.view === 'detail') {
+            history.back();
+        } else {
+            switchView(previousView || 'home', false);
+        }
+    });
 
     // --- Download Track (Device-Only by Default + Deduplication + Throttling) ---
     async function downloadTrack(track, btnEl = null) {
@@ -542,15 +628,18 @@ function escapeHtml(text) {
     const queueDrawer = document.getElementById('queueDrawer');
 
     function openNowPlaying() {
-        npSheet?.classList.add('open');
-        npSheet?.setAttribute('aria-hidden', 'false');
+        if (npSheet?.classList.contains('open')) return;
+        applyNowPlayingState(true);
+        pushUiHistory({ view: currentView, nowPlayingOpen: true, drawer: null });
     }
 
     function closeNowPlaying() {
-        npSheet?.classList.remove('open');
-        npSheet?.setAttribute('aria-hidden', 'true');
-        eqDrawer?.classList.add('hidden');
-        queueDrawer?.classList.add('hidden');
+        if (!npSheet?.classList.contains('open')) return;
+        if (history.state?.nowPlayingOpen) {
+            history.back();
+        } else {
+            applyNowPlayingState(false);
+        }
     }
 
     document.getElementById('miniExpandArea')?.addEventListener('click', openNowPlaying);
@@ -741,17 +830,43 @@ function escapeHtml(text) {
     }
 
     document.getElementById('npEqToggleBtn')?.addEventListener('click', () => {
-        queueDrawer?.classList.add('hidden');
-        eqDrawer?.classList.toggle('hidden');
-        renderEqBands();
+        const opening = eqDrawer?.classList.contains('hidden');
+        if (opening) {
+            applyDrawerState('eq');
+            if (!history.state?.drawer) {
+                pushUiHistory({ view: currentView, nowPlayingOpen: true, drawer: 'eq' });
+            } else {
+                history.replaceState({ view: currentView, nowPlayingOpen: true, drawer: 'eq' }, '');
+            }
+        } else if (history.state?.drawer === 'eq') {
+            history.back();
+        } else {
+            applyDrawerState(null);
+        }
     });
-    document.getElementById('eqCloseBtn')?.addEventListener('click', () => eqDrawer?.classList.add('hidden'));
+    document.getElementById('eqCloseBtn')?.addEventListener('click', () => {
+        if (history.state?.drawer) history.back();
+        else applyDrawerState(null);
+    });
     document.getElementById('npQueueToggleBtn')?.addEventListener('click', () => {
-        eqDrawer?.classList.add('hidden');
-        queueDrawer?.classList.toggle('hidden');
-        renderQueueDrawer();
+        const opening = queueDrawer?.classList.contains('hidden');
+        if (opening) {
+            applyDrawerState('queue');
+            if (!history.state?.drawer) {
+                pushUiHistory({ view: currentView, nowPlayingOpen: true, drawer: 'queue' });
+            } else {
+                history.replaceState({ view: currentView, nowPlayingOpen: true, drawer: 'queue' }, '');
+            }
+        } else if (history.state?.drawer === 'queue') {
+            history.back();
+        } else {
+            applyDrawerState(null);
+        }
     });
-    document.getElementById('queueCloseBtn')?.addEventListener('click', () => queueDrawer?.classList.add('hidden'));
+    document.getElementById('queueCloseBtn')?.addEventListener('click', () => {
+        if (history.state?.drawer) history.back();
+        else applyDrawerState(null);
+    });
 
     document.getElementById('eqDrawerToggle')?.addEventListener('change', (e) => {
         settings.eqEnabled = e.target.checked;
