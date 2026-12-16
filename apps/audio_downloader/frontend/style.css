@@ -851,7 +851,7 @@ html, body {
     place-items: center;
 }
 
-/* Full-Screen Poweramp Now Playing Sheet */
+/* Full-Screen Now Playing Sheet */
 .now-playing-sheet {
     position: fixed;
     inset: 0;
@@ -997,7 +997,7 @@ html, body {
     border-color: var(--accent-hex);
 }
 
-/* Poweramp Wavebar Scrubber */
+/* Wavebar Scrubber */
 .np-scrubber {
     display: flex;
     flex-direction: column;

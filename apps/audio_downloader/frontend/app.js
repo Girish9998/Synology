@@ -1,10 +1,10 @@
-// app.js — PowerNAS Music App Orchestrator (Views, Search, NAS Library, Dual Download, EQ & Gestures)
+// app.js — SoundVault Music App Orchestrator (Views, Search, Library, Download, EQ & Gestures)
 
 import { api, Logger } from './api.js';
 import { EQ_BANDS, isIOSDevice } from './equalizer.js';
 import { FALLBACK_ART, formatTime, MusicPlayer } from './player.js';
 
-const SETTINGS_KEY = 'powernas_settings_v1';
+const SETTINGS_KEY = 'soundvault_settings_v1';
 const MAX_CLIENT_CONCURRENT_DOWNLOADS = 2;
 
 function loadSettings() {

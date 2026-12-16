@@ -1,4 +1,4 @@
-// player.js — HTML5 Audio engine, queue/radio manager, Poweramp wavebar & dynamic theme
+// player.js — HTML5 Audio engine, queue/radio manager, wavebar & dynamic theme
 
 import { api, Logger } from './api.js';
 import { GraphicEqualizer } from './equalizer.js';

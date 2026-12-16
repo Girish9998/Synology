@@ -1,6 +1,6 @@
-// equalizer.js — Poweramp-inspired 5-band Web Audio Graphic Equalizer (iOS lock-screen safe)
+// equalizer.js — 5-band Web Audio Graphic Equalizer (iOS lock-screen safe)
 
-const STORAGE_KEY = 'powernas_eq_v1';
+const STORAGE_KEY = 'soundvault_eq_v1';
 
 export const isIOSDevice = () =>
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||

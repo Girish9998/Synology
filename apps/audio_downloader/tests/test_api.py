@@ -60,6 +60,8 @@ def test_health_frontend_and_pwa_assets(isolated_env):
         assert "npDownloadBtn" in home_html.text
         assert "Synology" not in home_html.text
         assert "NAS" not in home_html.text
+        assert "poweramp" not in home_html.text.lower()
+        assert "powernas" not in home_html.text.lower()
 
         app_js_res = client.get("/static/app.js")
         assert app_js_res.status_code == 200
