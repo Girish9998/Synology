@@ -99,7 +99,7 @@
   "player": {
     "ytmusic_country": "IN",
     "stream_format": "bestaudio[ext=m4a]/bestaudio",
-    "stream_cache_ttl_seconds": 1800,
+    "stream_cache_ttl_seconds": 10800,
     "nas_music_dir": "Z:\\"
   }
 }

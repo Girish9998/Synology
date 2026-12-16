@@ -175,17 +175,22 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             logger.error(f"Failed to delete local staging file {filepath}: {e}")
 
 
+def build_bot_application():
+    """Builds and configures the Telegram bot Application, or returns None if token is missing."""
+    token = os.getenv("TELEGRAM_BOT_TOKEN")
+    if not token:
+        return None
+    application = ApplicationBuilder().token(token).build()
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    return application
+
+
 if __name__ == '__main__':
-    if not TOKEN:
+    bot_app = build_bot_application()
+    if bot_app is None:
         print("ERROR: TELEGRAM_BOT_TOKEN is not set in the .env file.")
         sys.exit(1)
 
     print("Starting Telegram Bot (PaniManishi @kirklandmaid_bot)...")
-    app = ApplicationBuilder().token(TOKEN).build()
-
-    # Add handlers
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
-
-    # Start polling
-    app.run_polling()
+    bot_app.run_polling()

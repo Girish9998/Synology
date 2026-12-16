@@ -14,6 +14,7 @@ import re
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
 import yt_dlp
@@ -253,20 +254,8 @@ class YTMusicService:
             })
         return artists
 
-    def get_home_recommendations(self, country: Optional[str] = None) -> Dict[str, Any]:
-        cfg = _load_player_config()
-        region = (country or cfg.get("ytmusic_country") or "IN").upper()
-        now = time.time()
-
-        with self._lock:
-            cached = self._home_cache.get(region)
-            if cached and (now - cached["ts"]) < self._home_ttl:
-                return cached["data"]
-
-        client = self._get_client(region)
+    def _fetch_charts_shelves(self, client: YTMusic, region: str) -> List[Dict[str, Any]]:
         shelves: List[Dict[str, Any]] = []
-
-        # 1. Fetch regional charts (playlist tracks for Trending songs in region)
         try:
             charts = client.get_charts(country=region)
             chart_playlists = charts.get("videos") or charts.get("songs") or []
@@ -295,8 +284,10 @@ class YTMusicService:
                     logger.debug("Failed loading chart playlist %s: %s", pl_id, exc)
         except Exception as exc:
             logger.warning("Failed fetching YTM charts for %s: %s", region, exc)
+        return shelves
 
-        # 2. Fetch YouTube Music Home shelves (Quick picks, mixes, recommendations)
+    def _fetch_home_shelves(self, client: YTMusic, region: str) -> List[Dict[str, Any]]:
+        shelves: List[Dict[str, Any]] = []
         try:
             home_sections = client.get_home(limit=5)
             for idx, section in enumerate(home_sections):
@@ -339,18 +330,47 @@ class YTMusicService:
                     })
         except Exception as exc:
             logger.warning("Failed fetching YTM home for %s: %s", region, exc)
+        return shelves
+
+    def _refresh_home_recommendations(self, region: str) -> Dict[str, Any]:
+        client = self._get_client(region)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            charts_fut = pool.submit(self._fetch_charts_shelves, client, region)
+            home_fut = pool.submit(self._fetch_home_shelves, client, region)
+            shelves = charts_fut.result() + home_fut.result()
 
         payload = {
             "country": region,
             "shelves": shelves,
             "regions": SUPPORTED_REGIONS,
         }
-
         if shelves:
             with self._lock:
-                self._home_cache[region] = {"ts": now, "data": payload}
-
+                self._home_cache[region] = {"ts": time.time(), "data": payload}
         return payload
+
+    def get_home_recommendations(self, country: Optional[str] = None) -> Dict[str, Any]:
+        cfg = _load_player_config()
+        region = (country or cfg.get("ytmusic_country") or "IN").upper()
+        now = time.time()
+
+        with self._lock:
+            cached = self._home_cache.get(region)
+            if cached:
+                if (now - cached["ts"]) < self._home_ttl:
+                    return cached["data"]
+                # Stale-while-revalidate: serve stale shelves immediately and refresh in background
+                if not cached.get("refreshing"):
+                    cached["refreshing"] = True
+                    threading.Thread(
+                        target=self._refresh_home_recommendations,
+                        args=(region,),
+                        daemon=True,
+                        name=f"ytm-refresh-{region}",
+                    ).start()
+                return cached["data"]
+
+        return self._refresh_home_recommendations(region)
 
     def get_album_detail(self, browse_id: str, country: str = "IN") -> Dict[str, Any]:
         client = self._get_client(country)

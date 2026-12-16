@@ -93,7 +93,44 @@ _MEDIA_TYPES = {
 async def lifespan(app_instance: FastAPI):
     logger.info("Starting background NAS library scan...")
     nas_library.start_background_scan()
-    yield
+
+    is_pytest = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+    if not is_pytest:
+        threading.Thread(
+            target=ytmusic_service.get_home_recommendations,
+            daemon=True,
+            name="ytm-home-warm",
+        ).start()
+
+    bot_app = None
+    enable_bot = os.environ.get("ENABLE_TELEGRAM_BOT", "true").lower() in ("1", "true", "yes")
+    if enable_bot and not is_pytest and os.environ.get("TELEGRAM_BOT_TOKEN"):
+        try:
+            try:
+                from .bot import build_bot_application
+            except (ImportError, ValueError):
+                from bot import build_bot_application
+
+            bot_app = build_bot_application()
+            if bot_app is not None:
+                logger.info("Starting embedded Telegram Bot inside FastAPI process...")
+                await bot_app.initialize()
+                await bot_app.start()
+                await bot_app.updater.start_polling(drop_pending_updates=False)
+        except Exception as exc:
+            logger.error("Failed starting embedded Telegram Bot: %s", exc)
+            bot_app = None
+
+    try:
+        yield
+    finally:
+        if bot_app is not None:
+            try:
+                await bot_app.updater.stop()
+                await bot_app.stop()
+                await bot_app.shutdown()
+            except Exception as exc:
+                logger.debug("Error shutting down embedded Telegram Bot: %s", exc)
 
 
 logger.info("Initializing Audio Downloader & Streaming FastAPI backend...")
