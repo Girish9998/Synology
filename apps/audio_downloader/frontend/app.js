@@ -921,19 +921,30 @@ function escapeHtml(text) {
     const legacyForm = document.getElementById('downloadForm');
     legacyForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const url = document.getElementById('url')?.value.trim();
+        const rawInput = document.getElementById('url')?.value.trim() || '';
+        const urlMatch = rawInput.match(/https?:\/\/\S+/i);
+        const url = urlMatch ? urlMatch[0] : rawInput;
         const start = document.getElementById('start_time')?.value;
         const end = document.getElementById('end_time')?.value;
         const statusDiv = document.getElementById('status');
         const progressWrapper = document.getElementById('progressWrapper');
         const progressBar = document.getElementById('progressBar');
         const progressStage = document.getElementById('progressStage');
+        const submitBtn = legacyForm.querySelector('button[type="submit"]');
 
-        if (!url) return;
+        if (!/^https?:\/\/\S+/i.test(url)) {
+            statusDiv.textContent = '❌ Please enter a valid http(s) media URL.';
+            statusDiv.style.color = '#f87171';
+            return;
+        }
         const payload = { url };
         if (start) payload.start_time = parseInt(start, 10);
         if (end) payload.end_time = parseInt(end, 10);
 
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = '⏳ Downloading…';
+        }
         statusDiv.textContent = '⏳ Processing audio…';
         statusDiv.style.color = '#f5f3ff';
         progressWrapper.style.display = 'block';
@@ -992,6 +1003,11 @@ function escapeHtml(text) {
             progressWrapper.style.display = 'none';
             statusDiv.textContent = `❌ ${err.message}`;
             statusDiv.style.color = '#f87171';
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Download MP3';
+            }
         }
     });
 

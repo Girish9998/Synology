@@ -40,7 +40,8 @@ html, body {
     display: grid;
     grid-template-columns: var(--nav-width) 1fr;
     height: 100vh;
-    width: 100vw;
+    height: 100dvh;
+    width: 100%;
     position: relative;
 }
 
@@ -157,7 +158,9 @@ html, body {
 
 /* Main Stage */
 .main-stage {
+    min-width: 0;
     overflow-y: auto;
+    overflow-x: hidden;
     padding: 28px 32px calc(var(--mini-height) + 32px);
     background: radial-gradient(circle at top right, rgba(var(--accent-rgb), 0.14), transparent 48%), var(--bg-base);
     scroll-behavior: smooth;
@@ -641,12 +644,14 @@ html, body {
     border: 1px solid var(--border-subtle);
     border-radius: 18px;
     padding: 22px;
+    width: 100%;
     max-width: 560px;
+    min-width: 0;
 }
 
 .settings-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
     gap: 18px;
 }
 
@@ -669,6 +674,8 @@ html, body {
     flex-direction: column;
     gap: 6px;
     margin-bottom: 12px;
+    min-width: 0;
+    width: 100%;
 }
 
 .field label {
@@ -680,6 +687,8 @@ html, body {
 }
 
 .field input, .field select, .drawer-controls select {
+    width: 100%;
+    min-width: 0;
     background: var(--bg-elevated);
     border: 1px solid var(--border-subtle);
     border-radius: 11px;
@@ -692,8 +701,9 @@ html, body {
 
 .time-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 12px;
+    width: 100%;
 }
 
 .toggle-row {
@@ -858,6 +868,7 @@ html, body {
     z-index: 60;
     background: #060609;
     transform: translateY(105%);
+    pointer-events: none;
     transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
     display: flex;
     flex-direction: column;
@@ -866,6 +877,7 @@ html, body {
 
 .now-playing-sheet.open {
     transform: translateY(0);
+    pointer-events: auto;
 }
 
 .np-backdrop {
@@ -1223,11 +1235,21 @@ html, body {
     }
 
     .nav-btn {
+        flex: 1;
+        min-width: 0;
+        align-items: center;
+        justify-content: center;
         flex-direction: column;
         gap: 3px;
-        padding: 6px 8px;
-        font-size: 0.68rem;
+        padding: 6px 4px;
+        font-size: 0.65rem;
+        white-space: nowrap;
         border-radius: 10px;
+    }
+
+    .glass-card {
+        padding: 16px;
+        border-radius: 14px;
     }
 
     .main-stage {
@@ -1241,5 +1263,11 @@ html, body {
 
     .view-header h1 {
         font-size: 1.5rem;
+    }
+}
+
+@media (max-width: 420px) {
+    .time-grid {
+        grid-template-columns: 1fr;
     }
 }
