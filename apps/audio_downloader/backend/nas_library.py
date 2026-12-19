@@ -15,6 +15,7 @@ import sqlite3
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -188,6 +189,7 @@ class NASLibraryIndex:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._db_path, timeout=15)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
     def _init_db(self) -> None:
@@ -229,6 +231,43 @@ class NASLibraryIndex:
                 """
             )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_activity_key_ts ON song_activity(song_key, ts DESC)")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS playlists (
+                    playlist_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS playlist_tracks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    playlist_id TEXT NOT NULL REFERENCES playlists(playlist_id) ON DELETE CASCADE,
+                    position INTEGER NOT NULL DEFAULT 0,
+                    track_key TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    video_id TEXT,
+                    nas_track_id TEXT,
+                    title TEXT NOT NULL,
+                    artist TEXT NOT NULL,
+                    album TEXT NOT NULL DEFAULT '',
+                    duration_sec INTEGER NOT NULL DEFAULT 0,
+                    duration_text TEXT NOT NULL DEFAULT '0:00',
+                    artwork_small TEXT NOT NULL DEFAULT '',
+                    artwork_url TEXT NOT NULL DEFAULT '',
+                    artwork_hd TEXT NOT NULL DEFAULT '',
+                    codec TEXT,
+                    bitrate INTEGER,
+                    added_at REAL NOT NULL,
+                    UNIQUE(playlist_id, track_key)
+                )
+                """
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_pl_tracks_order ON playlist_tracks(playlist_id, position ASC, id ASC)")
             conn.commit()
 
     def _row_to_track(self, row: sqlite3.Row) -> Dict[str, Any]:
@@ -636,6 +675,267 @@ class NASLibraryIndex:
             )
             conn.commit()
             return {"counted": counted, "count_7d": count_7d}
+
+    # --- Shared Playlists CRUD ---
+
+    @staticmethod
+    def _playlist_track_key(track: Dict[str, Any]) -> str:
+        if track.get("id"):
+            return str(track["id"])
+        if track.get("video_id"):
+            return f"ytm:{track['video_id']}"
+        nas_id = track.get("nas_track_id") or track.get("track_id")
+        if nas_id:
+            return f"nas:{nas_id}"
+        return f"custom:{_normalize_match_text(track.get('artist'))}::{_normalize_match_text(track.get('title'))}"
+
+    @staticmethod
+    def _row_to_playlist_track(row: sqlite3.Row) -> Dict[str, Any]:
+        is_nas = row["source"] == "nas"
+        nas_id = row["nas_track_id"]
+        art_small = row["artwork_small"] or (f"/api/nas/art/{nas_id}" if is_nas and nas_id else "")
+        art_url = row["artwork_url"] or art_small
+        art_hd = row["artwork_hd"] or art_url
+        return {
+            "id": row["track_key"],
+            "track_key": row["track_key"],
+            "source": row["source"],
+            "video_id": row["video_id"],
+            "track_id": nas_id if is_nas else None,
+            "nas_track_id": nas_id,
+            "on_nas": bool(is_nas or nas_id),
+            "title": row["title"],
+            "artist": row["artist"],
+            "album": row["album"],
+            "duration_sec": row["duration_sec"],
+            "duration_text": row["duration_text"] or _format_duration(row["duration_sec"]),
+            "artwork_small": art_small,
+            "artwork_url": art_url,
+            "artwork_hd": art_hd,
+            "codec": row["codec"],
+            "bitrate": row["bitrate"],
+            "yt_url": f"https://music.youtube.com/watch?v={row['video_id']}" if row["video_id"] else None,
+        }
+
+    def list_playlists(self) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM playlists ORDER BY updated_at DESC, created_at DESC"
+            ).fetchall()
+            result = []
+            for pl in rows:
+                pl_id = pl["playlist_id"]
+                track_rows = conn.execute(
+                    """
+                    SELECT artwork_url, artwork_small FROM playlist_tracks
+                    WHERE playlist_id = ?
+                    ORDER BY position ASC, id ASC
+                    """,
+                    (pl_id,),
+                ).fetchall()
+                artworks = []
+                for tr in track_rows:
+                    art = tr["artwork_url"] or tr["artwork_small"]
+                    if art and art not in artworks:
+                        artworks.append(art)
+                    if len(artworks) >= 4:
+                        break
+                result.append({
+                    "id": pl_id,
+                    "playlist_id": pl_id,
+                    "type": "playlist",
+                    "name": pl["name"],
+                    "title": pl["name"],
+                    "description": pl["description"],
+                    "track_count": len(track_rows),
+                    "artworks": artworks,
+                    "artwork_url": artworks[0] if artworks else "",
+                    "created_at": pl["created_at"],
+                    "updated_at": pl["updated_at"],
+                })
+            return result
+
+    def create_playlist(self, name: str, description: str = "") -> Dict[str, Any]:
+        clean_name = (name or "").strip()
+        if not clean_name:
+            raise ValueError("Playlist name is required")
+        now = time.time()
+        pl_id = f"pl_{uuid.uuid4().hex[:8]}"
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO playlists (playlist_id, name, description, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (pl_id, clean_name, (description or "").strip(), now, now),
+            )
+            conn.commit()
+        return {
+            "id": pl_id,
+            "playlist_id": pl_id,
+            "type": "playlist",
+            "name": clean_name,
+            "title": clean_name,
+            "description": (description or "").strip(),
+            "track_count": 0,
+            "artworks": [],
+            "artwork_url": "",
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    def get_playlist(self, playlist_id: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            pl = conn.execute(
+                "SELECT * FROM playlists WHERE playlist_id = ?", (playlist_id,)
+            ).fetchone()
+            if not pl:
+                return None
+            track_rows = conn.execute(
+                """
+                SELECT * FROM playlist_tracks
+                WHERE playlist_id = ?
+                ORDER BY position ASC, id ASC
+                """,
+                (playlist_id,),
+            ).fetchall()
+            tracks = [self._row_to_playlist_track(r) for r in track_rows]
+            artworks = []
+            for t in tracks:
+                art = t.get("artwork_url") or t.get("artwork_small")
+                if art and art not in artworks:
+                    artworks.append(art)
+                if len(artworks) >= 4:
+                    break
+            return {
+                "id": playlist_id,
+                "playlist_id": playlist_id,
+                "type": "playlist",
+                "name": pl["name"],
+                "title": pl["name"],
+                "description": pl["description"],
+                "track_count": len(tracks),
+                "artworks": artworks,
+                "artwork_url": artworks[0] if artworks else "",
+                "tracks": tracks,
+                "created_at": pl["created_at"],
+                "updated_at": pl["updated_at"],
+            }
+
+    def update_playlist(
+        self, playlist_id: str, name: Optional[str] = None, description: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            pl = conn.execute(
+                "SELECT * FROM playlists WHERE playlist_id = ?", (playlist_id,)
+            ).fetchone()
+            if not pl:
+                return None
+            new_name = (name.strip() if name is not None else pl["name"]) or pl["name"]
+            new_desc = description.strip() if description is not None else pl["description"]
+            now = time.time()
+            conn.execute(
+                "UPDATE playlists SET name = ?, description = ?, updated_at = ? WHERE playlist_id = ?",
+                (new_name, new_desc, now, playlist_id),
+            )
+            conn.commit()
+        return self.get_playlist(playlist_id)
+
+    def delete_playlist(self, playlist_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM playlists WHERE playlist_id = ?", (playlist_id,))
+            conn.commit()
+            return cur.rowcount > 0
+
+    def add_track_to_playlist(self, playlist_id: str, track: Dict[str, Any]) -> Dict[str, Any]:
+        with self._connect() as conn:
+            pl = conn.execute(
+                "SELECT 1 FROM playlists WHERE playlist_id = ?", (playlist_id,)
+            ).fetchone()
+            if not pl:
+                raise KeyError("Playlist not found")
+
+            track_key = self._playlist_track_key(track)
+            existing = conn.execute(
+                "SELECT 1 FROM playlist_tracks WHERE playlist_id = ? AND track_key = ?",
+                (playlist_id, track_key),
+            ).fetchone()
+            if existing:
+                count = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM playlist_tracks WHERE playlist_id = ?",
+                        (playlist_id,),
+                    ).fetchone()[0]
+                )
+                return {"added": False, "already_exists": True, "track_key": track_key, "track_count": count}
+
+            max_pos = conn.execute(
+                "SELECT COALESCE(MAX(position), -1) FROM playlist_tracks WHERE playlist_id = ?",
+                (playlist_id,),
+            ).fetchone()[0]
+            now = time.time()
+            source = track.get("source") or ("nas" if (track.get("nas_track_id") or track.get("track_id")) and not track.get("video_id") else "ytm")
+            nas_id = track.get("nas_track_id") or (track.get("track_id") if source == "nas" else None)
+
+            conn.execute(
+                """
+                INSERT INTO playlist_tracks (
+                    playlist_id, position, track_key, source, video_id, nas_track_id,
+                    title, artist, album, duration_sec, duration_text,
+                    artwork_small, artwork_url, artwork_hd, codec, bitrate, added_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    playlist_id,
+                    int(max_pos) + 1,
+                    track_key,
+                    source,
+                    track.get("video_id"),
+                    nas_id,
+                    track.get("title") or "Untitled Track",
+                    track.get("artist") or "Unknown Artist",
+                    track.get("album") or "",
+                    int(track.get("duration_sec") or 0),
+                    track.get("duration_text") or _format_duration(int(track.get("duration_sec") or 0)),
+                    track.get("artwork_small") or "",
+                    track.get("artwork_url") or "",
+                    track.get("artwork_hd") or "",
+                    track.get("codec"),
+                    track.get("bitrate"),
+                    now,
+                ),
+            )
+            conn.execute("UPDATE playlists SET updated_at = ? WHERE playlist_id = ?", (now, playlist_id))
+            conn.commit()
+            count = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM playlist_tracks WHERE playlist_id = ?",
+                    (playlist_id,),
+                ).fetchone()[0]
+            )
+            return {"added": True, "already_exists": False, "track_key": track_key, "track_count": count}
+
+    def remove_track_from_playlist(self, playlist_id: str, track_key: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM playlist_tracks WHERE playlist_id = ? AND track_key = ?",
+                (playlist_id, track_key),
+            )
+            if cur.rowcount > 0:
+                conn.execute(
+                    "UPDATE playlists SET updated_at = ? WHERE playlist_id = ?",
+                    (time.time(), playlist_id),
+                )
+            conn.commit()
+            return cur.rowcount > 0
+
+    def get_playlist_membership(self, track_key: str) -> List[str]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT playlist_id FROM playlist_tracks WHERE track_key = ?",
+                (track_key,),
+            ).fetchall()
+            return [r["playlist_id"] for r in rows]
 
 
 nas_library = NASLibraryIndex()

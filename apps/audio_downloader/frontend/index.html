@@ -11,7 +11,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/static/icon-192.png" />
     <title>SoundVault — Stream &amp; Library</title>
-    <link rel="stylesheet" href="/static/style.css?v=2" />
+    <link rel="stylesheet" href="/static/style.css?v=3" />
 </head>
 <body>
     <div class="app-shell">
@@ -37,6 +37,10 @@
                 <button class="nav-btn" data-view="library" type="button">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2v12H4V6zm4-2h2v16H8V4zm4 4h8v2h-8V8zm0 4h8v2h-8v-2zm0 4h5v2h-5v-2z"/></svg>
                     <span>Library</span>
+                </button>
+                <button class="nav-btn" data-view="playlists" type="button">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12v2H3V6zm0 4h12v2H3v-2zm0 4h8v2H3v-2zm14-4v6.18A2.5 2.5 0 1 0 19 18.5V12h3v-2h-5z"/></svg>
+                    <span>Playlists</span>
                 </button>
                 <button class="nav-btn" data-view="clipper" type="button">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6zm-2 16a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></svg>
@@ -70,6 +74,7 @@
                             🌍 <span id="activeRegionLabel">IN</span>
                         </button>
                         <button id="homeRefreshBtn" class="icon-btn" type="button" title="Refresh Recommendations">↻</button>
+                        <button id="homeSettingsBtn" class="icon-btn" type="button" title="Settings">⚙</button>
                     </div>
                 </header>
                 <div id="homeShelves" class="shelves-container">
@@ -131,7 +136,23 @@
                 </div>
             </section>
 
-            <!-- View: Album / Artist Detail -->
+            <!-- View: Shared Playlists -->
+            <section id="view-playlists" class="view">
+                <header class="view-header">
+                    <div>
+                        <p class="eyebrow">SHARED COLLECTION</p>
+                        <h1>Playlists</h1>
+                    </div>
+                    <div class="header-actions">
+                        <button id="newPlaylistBtn" class="pill-btn accent" type="button">+ New Playlist</button>
+                    </div>
+                </header>
+                <div id="playlistsGrid" class="grid-cards">
+                    <div class="skeleton-block">Loading shared playlists…</div>
+                </div>
+            </section>
+
+            <!-- View: Album / Artist / Playlist Detail -->
             <section id="view-detail" class="view">
                 <header class="view-header compact">
                     <button id="detailBackBtn" class="chip-btn" type="button">← Back</button>
@@ -296,6 +317,7 @@
                     </div>
                     <div class="np-track-actions">
                         <span id="npNasStatusBadge" class="local-dot" title="Available in local library" style="display:none;"></span>
+                        <button id="npAddPlaylistBtn" class="icon-btn small" type="button" title="Add to Playlist">♫+</button>
                         <button id="npDownloadBtn" class="download-action-btn" type="button" title="Download MP3">
                             <span>⬇</span>
                             <span id="npDownloadLabel">MP3</span>
@@ -361,11 +383,27 @@
         </div>
     </div>
 
+    <!-- Shared Playlist Picker / Creator Modal -->
+    <div id="playlistModal" class="modal-backdrop hidden" aria-hidden="true">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="plModalTitle">
+            <div class="drawer-header">
+                <strong id="plModalTitle">Add to Playlist</strong>
+                <button id="plModalCloseBtn" class="icon-btn small" type="button">✕</button>
+            </div>
+            <p id="plModalSub" class="muted-meta" style="display:none;"></p>
+            <div id="plModalList" class="pl-modal-list"></div>
+            <form id="plQuickCreateForm" class="pl-quick-create">
+                <input id="plNewNameInput" type="text" placeholder="New playlist name…" maxlength="60" required />
+                <button type="submit" class="pill-btn accent">Create</button>
+            </form>
+        </div>
+    </div>
+
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
     <!-- Core HTML5 Audio Element -->
     <audio id="audioElement" preload="metadata" crossorigin="anonymous"></audio>
 
-    <script type="module" src="/static/app.js?v=2"></script>
+    <script type="module" src="/static/app.js?v=3"></script>
 </body>
 </html>

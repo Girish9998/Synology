@@ -258,3 +258,73 @@ def test_stream_prepare_endpoint(isolated_env):
             assert res.status_code == 200
             assert res.json() == {"status": "ready", "video_id": "vid123", "codec": "M4A", "abr": 130}
             mock_res.assert_called_once_with("vid123", False)
+
+
+def test_shared_playlists_crud_and_home_shelf(isolated_env):
+    with patch.object(backend_app.ytmusic_service, "get_home_recommendations", return_value={"country": "IN", "shelves": [], "regions": []}):
+        with TestClient(backend_app.app) as client:
+            # Create playlist with initial track matching NAS track
+            create_res = client.post(
+                "/api/playlists",
+                json={
+                    "name": "Road Trip",
+                    "description": "Shared drive mix",
+                    "track": {
+                        "id": "ytm:AbaAxgufFA8",
+                        "source": "ytm",
+                        "video_id": "AbaAxgufFA8",
+                        "title": "Naatu Naatu",
+                        "artist": "Rahul Sipligunj",
+                        "duration_sec": 215,
+                        "duration_text": "3:35",
+                        "artwork_url": "https://example.com/art1.jpg",
+                    },
+                },
+            )
+            assert create_res.status_code == 200
+            pl = create_res.json()
+            pl_id = pl["playlist_id"]
+            assert pl["name"] == "Road Trip"
+            assert pl["track_count"] == 1
+
+            # List & detail enrich on_nas state
+            list_res = client.get("/api/playlists")
+            assert list_res.status_code == 200
+            assert len(list_res.json()["playlists"]) == 1
+
+            detail_res = client.get(f"/api/playlists/{pl_id}")
+            assert detail_res.status_code == 200
+            assert detail_res.json()["tracks"][0]["on_nas"] is True
+
+            # Duplicate add returns already_exists=True
+            dup_res = client.post(
+                f"/api/playlists/{pl_id}/tracks",
+                json={"id": "ytm:AbaAxgufFA8", "video_id": "AbaAxgufFA8", "title": "Naatu Naatu", "artist": "Rahul Sipligunj"},
+            )
+            assert dup_res.status_code == 200
+            assert dup_res.json()["already_exists"] is True
+
+            # Membership lookup
+            mem_res = client.get("/api/playlists/membership?track_key=ytm:AbaAxgufFA8")
+            assert mem_res.status_code == 200
+            assert pl_id in mem_res.json()["playlist_ids"]
+
+            # Home includes Shared Playlists shelf
+            home_res = client.get("/api/home?country=IN")
+            assert home_res.status_code == 200
+            assert any(s["id"] == "shared_playlists" for s in home_res.json()["shelves"])
+
+            # Rename
+            patch_res = client.patch(f"/api/playlists/{pl_id}", json={"name": "Late Night Drive"})
+            assert patch_res.status_code == 200
+            assert patch_res.json()["name"] == "Late Night Drive"
+
+            # Remove track with colon in track_key
+            rm_res = client.delete(f"/api/playlists/{pl_id}/tracks/ytm:AbaAxgufFA8")
+            assert rm_res.status_code == 200
+            assert client.get(f"/api/playlists/{pl_id}").json()["track_count"] == 0
+
+            # Delete playlist
+            del_res = client.delete(f"/api/playlists/{pl_id}")
+            assert del_res.status_code == 200
+            assert client.get(f"/api/playlists/{pl_id}").status_code == 404

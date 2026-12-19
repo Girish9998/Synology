@@ -192,6 +192,36 @@ class TrackPlayedRequest(BaseModel):
     duration_sec: float = 0
 
 
+class PlaylistTrackPayload(BaseModel):
+    id: str | None = None
+    track_key: str | None = None
+    source: str | None = None
+    video_id: str | None = None
+    track_id: str | None = None
+    nas_track_id: str | None = None
+    title: str
+    artist: str = "Unknown Artist"
+    album: str = ""
+    duration_sec: int = 0
+    duration_text: str = "0:00"
+    artwork_small: str = ""
+    artwork_url: str = ""
+    artwork_hd: str = ""
+    codec: str | None = None
+    bitrate: int | None = None
+
+
+class PlaylistCreateRequest(BaseModel):
+    name: str
+    description: str = ""
+    track: PlaylistTrackPayload | None = None
+
+
+class PlaylistUpdateRequest(BaseModel):
+    name: str | None = None
+    description: str | None = None
+
+
 _staging_lock = threading.Lock()
 _staging_refs: Dict[str, int] = {}
 
@@ -373,8 +403,19 @@ async def log_client_message(request: ClientLogRequest):
 
 @app.get("/api/home")
 async def get_home(country: Optional[str] = Query(default=None, min_length=2, max_length=2)):
-    """Returns combined NAS library shelves and YouTube Music regional recommendations."""
+    """Returns combined NAS library shelves, shared playlists, and YouTube Music regional recommendations."""
     nas_shelves = await asyncio.to_thread(nas_library.get_home_shelves, 12)
+    playlists = await asyncio.to_thread(nas_library.list_playlists)
+    playlist_shelves = []
+    if playlists:
+        playlist_shelves.append({
+            "id": "shared_playlists",
+            "title": "Shared Playlists",
+            "subtitle": f"{len(playlists)} playlist{'s' if len(playlists) != 1 else ''}",
+            "kind": "playlists",
+            "items": playlists,
+        })
+
     try:
         ytm_data = await asyncio.to_thread(ytmusic_service.get_home_recommendations, country)
     except Exception as exc:
@@ -389,7 +430,7 @@ async def get_home(country: Optional[str] = Query(default=None, min_length=2, ma
         "country": ytm_data.get("country", "IN"),
         "regions": ytm_data.get("regions", SUPPORTED_REGIONS),
         "nas_status": nas_library.get_status(),
-        "shelves": nas_shelves + ytm_data.get("shelves", []),
+        "shelves": playlist_shelves + nas_shelves + ytm_data.get("shelves", []),
     }
 
 
@@ -615,6 +656,75 @@ async def download_nas_track(track_id: str):
         media_type=mime_type or "audio/mpeg",
         headers={"X-Cache-Hit": "true", "X-NAS-Archiving": "cached"},
     )
+
+
+# --- Shared Playlists Endpoints ---
+
+@app.get("/api/playlists")
+async def get_playlists():
+    items = await asyncio.to_thread(nas_library.list_playlists)
+    return {"playlists": items}
+
+
+@app.get("/api/playlists/membership")
+async def get_playlist_membership(track_key: str = Query(..., min_length=1)):
+    ids = await asyncio.to_thread(nas_library.get_playlist_membership, track_key)
+    return {"track_key": track_key, "playlist_ids": ids}
+
+
+@app.post("/api/playlists")
+async def create_playlist(payload: PlaylistCreateRequest):
+    try:
+        pl = await asyncio.to_thread(nas_library.create_playlist, payload.name, payload.description)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if payload.track is not None:
+        await asyncio.to_thread(nas_library.add_track_to_playlist, pl["playlist_id"], payload.track.model_dump())
+        pl = await asyncio.to_thread(nas_library.get_playlist, pl["playlist_id"])
+    return pl
+
+
+@app.get("/api/playlists/{playlist_id}")
+async def get_playlist(playlist_id: str):
+    pl = await asyncio.to_thread(nas_library.get_playlist, playlist_id)
+    if not pl:
+        raise HTTPException(status_code=404, detail="Playlist not found")
+    _enrich_tracks_with_nas(pl.get("tracks", []))
+    return pl
+
+
+@app.patch("/api/playlists/{playlist_id}")
+async def update_playlist(playlist_id: str, payload: PlaylistUpdateRequest):
+    pl = await asyncio.to_thread(nas_library.update_playlist, playlist_id, payload.name, payload.description)
+    if not pl:
+        raise HTTPException(status_code=404, detail="Playlist not found")
+    return pl
+
+
+@app.delete("/api/playlists/{playlist_id}")
+async def delete_playlist(playlist_id: str):
+    deleted = await asyncio.to_thread(nas_library.delete_playlist, playlist_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Playlist not found")
+    return {"status": "deleted", "playlist_id": playlist_id}
+
+
+@app.post("/api/playlists/{playlist_id}/tracks")
+async def add_playlist_track(playlist_id: str, payload: PlaylistTrackPayload):
+    try:
+        res = await asyncio.to_thread(nas_library.add_track_to_playlist, playlist_id, payload.model_dump())
+        return res
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Playlist not found")
+
+
+@app.delete("/api/playlists/{playlist_id}/tracks/{track_key:path}")
+async def remove_playlist_track(playlist_id: str, track_key: str):
+    removed = await asyncio.to_thread(nas_library.remove_track_from_playlist, playlist_id, track_key)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Track not found in playlist")
+    return {"status": "removed", "playlist_id": playlist_id, "track_key": track_key}
 
 
 async def _promote_track_to_nas(payload: TrackPlayedRequest) -> None:

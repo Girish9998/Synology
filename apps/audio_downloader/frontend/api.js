@@ -67,6 +67,45 @@ export const api = {
     rescanNas(force = false) {
         return fetchJson(`/api/nas/rescan?force=${force}`, { method: 'POST' });
     },
+    getPlaylists() {
+        return fetchJson('/api/playlists');
+    },
+    getPlaylist(playlistId) {
+        return fetchJson(`/api/playlists/${encodeURIComponent(playlistId)}`);
+    },
+    createPlaylist(name, description = '', track = null) {
+        return fetchJson('/api/playlists', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, description, track }),
+        });
+    },
+    updatePlaylist(playlistId, name, description = '') {
+        return fetchJson(`/api/playlists/${encodeURIComponent(playlistId)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, description }),
+        });
+    },
+    deletePlaylist(playlistId) {
+        return fetchJson(`/api/playlists/${encodeURIComponent(playlistId)}`, { method: 'DELETE' });
+    },
+    addTrackToPlaylist(playlistId, track) {
+        return fetchJson(`/api/playlists/${encodeURIComponent(playlistId)}/tracks`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(track),
+        });
+    },
+    removeTrackFromPlaylist(playlistId, trackKey) {
+        return fetchJson(
+            `/api/playlists/${encodeURIComponent(playlistId)}/tracks/${encodeURIComponent(trackKey)}`,
+            { method: 'DELETE' }
+        );
+    },
+    getPlaylistMembership(trackKey) {
+        return fetchJson(`/api/playlists/membership?track_key=${encodeURIComponent(trackKey)}`);
+    },
     getHealth() {
         return fetchJson('/health');
     },
