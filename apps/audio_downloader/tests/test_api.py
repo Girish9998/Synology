@@ -69,6 +69,7 @@ def test_health_frontend_and_pwa_assets(isolated_env):
         assert "dl-btn" not in app_js_res.text
         assert "popstate" in app_js_res.text
         assert "pushState" in app_js_res.text
+        assert "plInlineSearchInput" in app_js_res.text
 
         downloader_src = open(os.path.join(BACKEND_DIR, "downloader.py"), "r", encoding="utf-8").read()
         assert "['web', 'ios', 'android']" not in downloader_src

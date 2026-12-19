@@ -1,5 +1,5 @@
 // sw.js — Standalone PWA Service Worker (App Shell only; /api/* passes straight through)
-const CACHE_NAME = 'soundvault-shell-v3';
+const CACHE_NAME = 'soundvault-shell-v4';
 const SHELL_ASSETS = [
     '/',
     '/static/style.css',

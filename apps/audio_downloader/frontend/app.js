@@ -744,7 +744,7 @@ function escapeHtml(text) {
         const container = document.getElementById('detailContent');
         container.innerHTML = '<div class="skeleton-block">Loading playlist…</div>';
         try {
-            const pl = await api.getPlaylist(playlistId);
+            let pl = await api.getPlaylist(playlistId);
             const artHtml =
                 Array.isArray(pl.artworks) && pl.artworks.length >= 4
                     ? `<div class="detail-mosaic-wrap">${buildCardArtworkMarkup(pl, 'playlists')}</div>`
@@ -756,7 +756,7 @@ function escapeHtml(text) {
                     <div class="detail-hero-meta">
                         <p class="eyebrow">SHARED PLAYLIST</p>
                         <h1>${escapeHtml(pl.name)}</h1>
-                        <p>${pl.track_count} song${pl.track_count === 1 ? '' : 's'}</p>
+                        <p id="plDetailCount">${pl.track_count} song${pl.track_count === 1 ? '' : 's'}</p>
                         <div class="header-actions" style="flex-wrap:wrap;">
                             <button id="plPlayBtn" class="pill-btn accent" type="button">▶ Play All</button>
                             <button id="plShuffleBtn" class="pill-btn" type="button">🔀 Shuffle</button>
@@ -765,13 +765,36 @@ function escapeHtml(text) {
                         </div>
                     </div>
                 </div>
+                <div class="pl-inline-search">
+                    <form id="plInlineSearchForm" class="search-box">
+                        <span class="search-icon">🔍</span>
+                        <input id="plInlineSearchInput" type="search" placeholder="Search songs to add to this playlist…" autocomplete="off" />
+                        <button id="plInlineClearBtn" class="clear-btn" type="button" style="display:none;">✕</button>
+                    </form>
+                    <div class="filter-chips" id="plInlineFilterChips">
+                        <button class="chip active" data-filter="songs" type="button">Songs</button>
+                        <button class="chip" data-filter="nas" type="button"><span class="local-dot"></span> Library</button>
+                    </div>
+                    <div id="plInlineSearchResults" class="pl-inline-results" style="display:none;"></div>
+                </div>
                 <div id="plTrackList" class="track-list"></div>
             `;
 
+            const countEl = document.getElementById('plDetailCount');
             const listEl = document.getElementById('plTrackList');
-            if (!pl.tracks?.length) {
-                listEl.innerHTML = '<div class="empty-state">This playlist is empty. Tap ♫+ on any song to add it here!</div>';
-            } else {
+            let existingKeys = new Set((pl.tracks || []).map((t) => t.track_key || t.id));
+
+            function renderPlaylistTracks(currentPl) {
+                pl = currentPl;
+                existingKeys = new Set((pl.tracks || []).map((t) => t.track_key || t.id));
+                if (countEl) {
+                    countEl.textContent = `${pl.track_count} song${pl.track_count === 1 ? '' : 's'}`;
+                }
+                listEl.innerHTML = '';
+                if (!pl.tracks?.length) {
+                    listEl.innerHTML = '<div class="empty-state">This playlist is empty. Search above or tap ♫+ on any song to add it!</div>';
+                    return;
+                }
                 pl.tracks.forEach((t, idx) => {
                     listEl.appendChild(
                         createTrackRow(t, idx, pl.tracks, false, {
@@ -779,7 +802,8 @@ function escapeHtml(text) {
                                 try {
                                     await api.removeTrackFromPlaylist(playlistId, track.track_key || track.id);
                                     showToast(`Removed "${track.title}"`);
-                                    openPlaylistDetail(playlistId);
+                                    const updated = await api.getPlaylist(playlistId);
+                                    renderPlaylistTracks(updated);
                                     loadHome();
                                 } catch (err) {
                                     showToast(`❌ ${err.message}`);
@@ -789,6 +813,114 @@ function escapeHtml(text) {
                     );
                 });
             }
+
+            renderPlaylistTracks(pl);
+
+            // Inline Search inside Playlist
+            let plSearchFilter = 'songs';
+            const plSearchInput = document.getElementById('plInlineSearchInput');
+            const plSearchClear = document.getElementById('plInlineClearBtn');
+            const plSearchResultsEl = document.getElementById('plInlineSearchResults');
+
+            async function runPlaylistInlineSearch() {
+                const q = (plSearchInput?.value || '').trim();
+                if (!q) {
+                    plSearchResultsEl.style.display = 'none';
+                    plSearchResultsEl.innerHTML = '';
+                    return;
+                }
+                plSearchResultsEl.style.display = 'flex';
+                plSearchResultsEl.innerHTML = '<div class="muted-meta">Searching songs…</div>';
+                try {
+                    const data = await api.search(q, plSearchFilter, settings.country);
+                    const results = data.results || [];
+                    plSearchResultsEl.innerHTML = '';
+                    if (!results.length) {
+                        plSearchResultsEl.innerHTML = '<div class="muted-meta">No matching songs found.</div>';
+                        return;
+                    }
+                    results.forEach((track, idx) => {
+                        const row = document.createElement('div');
+                        row.className = 'track-row';
+                        const art = track.artwork_small || track.artwork_url || FALLBACK_ART;
+                        const localDot = track.on_nas ? '<span class="local-dot" title="Available in local library"></span>' : '';
+                        const trackKey = track.track_key || track.id;
+                        const isAdded = existingKeys.has(trackKey);
+
+                        row.innerHTML = `
+                            <img class="track-thumb" src="${escapeHtml(art)}" alt="" loading="lazy" />
+                            <div class="track-info">
+                                <div class="track-title-line">
+                                    <span class="track-title">${escapeHtml(track.title)}</span>
+                                    ${localDot}
+                                </div>
+                                <div class="track-sub">${escapeHtml(track.artist)}${track.duration_text ? ` • ${escapeHtml(track.duration_text)}` : ''}</div>
+                            </div>
+                            <div class="track-actions">
+                                <button class="chip-btn pl-inline-toggle${isAdded ? ' added' : ''}" type="button">${isAdded ? '✓ Added' : '+ Add'}</button>
+                            </div>
+                        `;
+                        row.querySelector('.track-thumb').onerror = (e) => (e.target.src = FALLBACK_ART);
+
+                        row.addEventListener('click', (e) => {
+                            if (e.target.closest('.pl-inline-toggle')) return;
+                            player.playTrackList(results, idx, plSearchFilter === 'songs');
+                        });
+
+                        const toggleBtn = row.querySelector('.pl-inline-toggle');
+                        toggleBtn.addEventListener('click', async (e) => {
+                            e.stopPropagation();
+                            toggleBtn.disabled = true;
+                            try {
+                                if (toggleBtn.classList.contains('added')) {
+                                    await api.removeTrackFromPlaylist(playlistId, trackKey);
+                                    toggleBtn.classList.remove('added');
+                                    toggleBtn.textContent = '+ Add';
+                                    showToast(`Removed "${track.title}"`);
+                                } else {
+                                    await api.addTrackToPlaylist(playlistId, track);
+                                    toggleBtn.classList.add('added');
+                                    toggleBtn.textContent = '✓ Added';
+                                    showToast(`✅ Added "${track.title}"`);
+                                }
+                                const updated = await api.getPlaylist(playlistId);
+                                renderPlaylistTracks(updated);
+                                loadHome();
+                            } catch (err) {
+                                showToast(`❌ ${err.message}`);
+                            } finally {
+                                toggleBtn.disabled = false;
+                            }
+                        });
+
+                        plSearchResultsEl.appendChild(row);
+                    });
+                } catch (err) {
+                    plSearchResultsEl.innerHTML = `<div class="muted-meta">Search error: ${escapeHtml(err.message)}</div>`;
+                }
+            }
+
+            document.getElementById('plInlineSearchForm')?.addEventListener('submit', (e) => {
+                e.preventDefault();
+                runPlaylistInlineSearch();
+            });
+            plSearchInput?.addEventListener('input', () => {
+                if (plSearchClear) plSearchClear.style.display = plSearchInput.value ? 'inline-block' : 'none';
+            });
+            plSearchClear?.addEventListener('click', () => {
+                plSearchInput.value = '';
+                plSearchClear.style.display = 'none';
+                plSearchResultsEl.style.display = 'none';
+                plSearchResultsEl.innerHTML = '';
+            });
+            document.querySelectorAll('#plInlineFilterChips .chip').forEach((chip) => {
+                chip.addEventListener('click', () => {
+                    document.querySelectorAll('#plInlineFilterChips .chip').forEach((c) => c.classList.remove('active'));
+                    chip.classList.add('active');
+                    plSearchFilter = chip.dataset.filter;
+                    if (plSearchInput?.value.trim()) runPlaylistInlineSearch();
+                });
+            });
 
             document.getElementById('plPlayBtn')?.addEventListener('click', () => {
                 if (pl.tracks?.length) {
